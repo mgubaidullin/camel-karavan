@@ -18,8 +18,11 @@ package org.apache.camel.karavan.generator;
 
 import io.vertx.core.json.JsonObject;
 
-import java.util.*;
-import java.util.stream.Collectors;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static java.util.stream.Collectors.toList;
 
@@ -28,15 +31,19 @@ public final class CamelDefinitionApiGenerator extends AbstractGenerator {
     final static String modelHeader = "karavan-generator/src/main/resources/CamelDefinitionApi.header.ts";
     final static String modelFooter = "karavan-generator/src/main/resources/CamelDefinitionApi.footer.ts";
     final static String modelTemplate = "karavan-generator/src/main/resources/CamelDefinitionApi.ts";
-    final static String targetModel = "karavan-core/src/core/api/CamelDefinitionApi.ts";
+    final static String targetModel = "api/CamelDefinitionApi.ts";
+
+    public CamelDefinitionApiGenerator(String rootPath) {
+        super(rootPath);
+    }
 
     public static void main(String[] args) throws Exception {
-        CamelDefinitionApiGenerator.generate();
+        CamelDefinitionApiGenerator.generate(args[0]);
         System.exit(0);
     }
 
-    public static void generate() throws Exception {
-        CamelDefinitionApiGenerator g = new CamelDefinitionApiGenerator();
+    public static void generate(String rootPath) throws Exception {
+        CamelDefinitionApiGenerator g = new CamelDefinitionApiGenerator(rootPath);
         g.createCamelDefinitions();
     }
 
@@ -47,7 +54,8 @@ public final class CamelDefinitionApiGenerator extends AbstractGenerator {
         String camelYamlDSL = getCamelYamlDSL();
         JsonObject definitions = new JsonObject(camelYamlDSL).getJsonObject("items").getJsonObject("definitions");
 
-        List<String> modelList = getClasses(definitions, "org.apache.camel");
+        List<String> modelList = getClasses(definitions, "org.apache.camel").stream()
+                .filter(s -> !getDeprecatedClasses().contains(classSimple(s))).collect(toList()); // filter deprecated
         modelList.forEach(classFullName -> {
             String className = classSimple(classFullName);
             camelModel.append("    ").append(className).append(",\n");
@@ -65,15 +73,13 @@ public final class CamelDefinitionApiGenerator extends AbstractGenerator {
         });
 
         // generate createStep function
-        Map<String, String> stepNames  = getProcessorStepName(new JsonObject(camelYamlDSL).getJsonObject("items").getJsonObject("properties"));
-        stepNames.putAll(getProcessorStepName(definitions.getJsonObject("org.apache.camel.model.ProcessorDefinition").getJsonObject("properties")));
+        Map<String, String> stepNames = getProcessorStepNameMap();
         StringBuilder cs = new StringBuilder(
                 "    static createStep = (name: string, body: any, clone: boolean = false): CamelElement => {\n" +
                 "       const newBody = CamelUtil.camelizeBody(name, body, clone);\n" +
                 "       switch (name) { \n"
         );
-        getClasses(definitions, "org.apache.camel")
-                .forEach(className -> {
+        modelList.forEach(className -> {
                     String code = String.format("            case '%1$s': return CamelDefinitionApi.create%1$s(newBody);\n", classSimple(className));
                     cs.append(code);
                 });
@@ -84,8 +90,6 @@ public final class CamelDefinitionApiGenerator extends AbstractGenerator {
         camelModel.append(cs);
 
         // generate createExpression function
-        stepNames.clear();
-        stepNames.putAll(getProcessorStepName(definitions.getJsonObject("org.apache.camel.model.language.ExpressionDefinition").getJsonObject("properties")));
         StringBuilder ce = new StringBuilder(
                 "    static createExpression = (name: string, body: any): CamelElement => {\n" +
                         "       const newBody = CamelUtil.camelizeBody(name, body, false);\n" +
@@ -93,19 +97,19 @@ public final class CamelDefinitionApiGenerator extends AbstractGenerator {
                         "       delete newBody.dslName;\n" +
                         "       switch (name) { \n"
         );
-        stepNames.forEach((className, stepName) -> {
+        stepNames.entrySet().stream().filter(e-> e.getKey().endsWith("Expression")).forEach(e -> {
+            String className = e.getKey();
+            String stepName = e.getValue();
             String code = String.format("            case '%1$s': return CamelDefinitionApi.create%1$s(newBody);\n", className);
             ce.append(code);
         });
         ce.append(
-                "            default: return new SimpleExpression(newBody);\n" +
+                "            default: return new GroovyExpression(newBody);\n" +
                         "        }\n" +
                         "    }\n\n");
         camelModel.append(ce);
 
         // generate createDataFormat function
-        stepNames.clear();
-        stepNames.putAll(getProcessorStepName(definitions.getJsonObject("org.apache.camel.model.dataformat.DataFormatsDefinition").getJsonObject("properties")));
         StringBuilder df = new StringBuilder(
                 "    static createDataFormat = (name: string, body: any): CamelElement => {\n" +
                         "       const newBody = CamelUtil.camelizeBody(name, body, false);\n" +
@@ -113,7 +117,9 @@ public final class CamelDefinitionApiGenerator extends AbstractGenerator {
                         "       delete newBody.dslName;\n" +
                         "       switch (name) { \n"
         );
-        stepNames.forEach((className, stepName) -> {
+        stepNames.entrySet().stream().filter(e-> e.getKey().endsWith("DataFormat")).forEach(e -> {
+            String className = e.getKey();
+            String stepName = e.getValue();
             String code = String.format("            case '%1$s': return CamelDefinitionApi.create%1$s(newBody);\n", className);
             df.append(code);
         });
@@ -131,63 +137,68 @@ public final class CamelDefinitionApiGenerator extends AbstractGenerator {
 
     private String generateModelApi(String classFullName, JsonObject obj) {
         String className = classSimple(classFullName);
+        String stepName = getStepNameForClass(className);
 
-        String s1 = getStringToRequired(obj, className);
+        Map<String, JsonObject> properties = getClassProperties(stepName, obj);
 
-        JsonObject properties = obj.containsKey("oneOf")
-                ? obj.getJsonArray("oneOf").getJsonObject(1).getJsonObject("properties")
-                : obj.getJsonObject("properties");
+        List<String> attrs = new ArrayList<>();
+        AtomicBoolean hasId = new AtomicBoolean(false);
+        if (className.equals("ExpressionDefinition")) {
+            attrs.add("        element = element !== undefined ? element : {groovy: CamelDefinitionApi.createGroovyExpression({expression: \"\"})}");
+        }
+        properties.keySet().stream().sorted(getComparator(stepName)).forEach(name -> {
+            JsonObject aValue = properties.get(name);
+            if ("id".equals(name)) {
+                hasId.set(true);
+            }
+            boolean attributeIsArray = isAttributeRefArray(aValue);
+            String attributeArrayClass = getAttributeArrayClass(name, aValue);
+            if (attributeIsArray && name.equals("steps") && ! className.equals("ChoiceDefinition") && ! className.equals("SwitchDefinition") && ! className.equals("KameletDefinition")) {
+                attrs.add("        def.steps = CamelDefinitionApi.createSteps(element?.steps);");
+            } else if (attributeIsArray && !name.equals("steps") && !attributeArrayClass.equals("string") && !Objects.equals(name, "allowableValues")) { // exception for allowableValues
+                String code = String.format(
+                        "        def.%1$s = element && element?.%1$s ? element?.%1$s.map((x:any) => CamelDefinitionApi.create%2$s(x)) :[];"
+                        , name, attributeArrayClass);
+                attrs.add(code);
+            } else if (isAttributeRef(aValue)
+                    && !getAttributeClass(aValue).equals("SagaActionUriDefinition") // SagaActionUriDefinition is exception
+                    && !getAttributeClass(aValue).equals("ToDefinition") // exception for ToDefinition (in REST Methods)
+                    && !getAttributeClass(aValue).equals("ToDynamicDefinition") // exception for ToDynamicDefinition (in REST Methods)
+                    && !getDeprecatedClasses().contains(getAttributeClass(aValue)) // exception for deprecated classes
+            ) {
+                String attributeClass = getAttributeClass(aValue);
 
-        Map<String, String> attrs = new HashMap<>();
-        if (properties != null) {
-            properties.getMap().keySet().forEach(name -> {
-                JsonObject aValue = properties.getJsonObject(name);
-                if (isAttributeRefArray(aValue) && name.equals("steps") && ! className.equals("ChoiceDefinition") && ! className.equals("SwitchDefinition") && ! className.equals("KameletDefinition")) {
-                    attrs.put(name, "        def.steps = CamelDefinitionApi.createSteps(element?.steps);\n");
-                } else if (isAttributeRefArray(aValue) && !name.equals("steps")) {
-                    String code = String.format(
-                            "        def.%1$s = element && element?.%1$s ? element?.%1$s.map((x:any) => CamelDefinitionApi.create%2$s(x)) :[]; \n"
-                            , name, getAttributeArrayClass(aValue));
-                    attrs.put(name, code);
-                } else if (isAttributeRef(aValue)
-                        && !getAttributeClass(aValue).equals("SagaActionUriDefinition") // SagaActionUriDefinition is exception
-                        && !getAttributeClass(aValue).equals("ToDefinition") // exception for ToDefinition (in REST Methods)
-                        && !getAttributeClass(aValue).equals("ToDynamicDefinition") // exception for ToDynamicDefinition (in REST Methods)
-                ) {
-                    String attributeClass = getAttributeClass(aValue);
+                var excludeProperty  = excludeProperty(stepName, name, attributeClass);
+                if (!excludeProperty) {
                     String template = attributeClass.equals("ExpressionDefinition")
                             ? "        def.%1$s = CamelDefinitionApi.create%2$s(element.%1$s); \n"
                             : "        if (element?.%1$s !== undefined) { \n" +
                             "            def.%1$s = CamelDefinitionApi.create%2$s(element.%1$s); \n" +
-                            "        } \n";
+                            "        }";
                     String code = String.format(template, name, getAttributeClass(aValue));
-                    attrs.put(name, code);
-                } else {
-
+                    attrs.add(code);
                 }
-            });
-        }
-        return String.format(readFileText(modelTemplate), className, s1, attrs.values().stream().collect(Collectors.joining("")));
+            }
+        });
+        String stringToRequired = getStringToRequired(obj, className);
+        String s2 = stringToRequired.isEmpty() ? "" : "\n" + stringToRequired;
+        String s3 = !attrs.isEmpty() ? "\n" + String.join("\n", attrs) : "";
+        return String.format(readFileText(modelTemplate), className, s2, s3);
     }
 
     private String getStringToRequired(JsonObject obj, String className) {
         if (className.equals("FromDefinition")) {
-            return "if (element && typeof element === 'string') element = { uri: element};";
+            return "        if (element && typeof element === 'string') {\n" +
+                    "            element = { uri: element};\n" +
+                    "        }";
         } else if (obj.containsKey("oneOf") && obj.containsKey("required")) {
             List<String> list = obj.getJsonArray("required").getList();
             list = list.stream().filter(o -> !o.equals("steps")).collect(toList());
-            return "if (element && typeof element === 'string') element = {" + list.get(0) + ": element};";
+            return "        if (element && typeof element === 'string') {\n" +
+                    "            element = {" + list.get(0) + ": element};\n" +
+                    "        }";
         } else {
             return "";
-        }
-    }
-
-    private boolean isAttributeRefArray(JsonObject attribute) {
-        if (attribute.containsKey("type") && attribute.getString("type").equals("array")) {
-            JsonObject items = attribute.getJsonObject("items");
-            return items.containsKey("$ref");
-        } else {
-            return false;
         }
     }
 }

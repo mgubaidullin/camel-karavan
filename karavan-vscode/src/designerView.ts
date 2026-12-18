@@ -14,60 +14,75 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import * as vscode from "vscode";
-import * as fs from "fs";
+import {commands, ExtensionContext, Uri, ViewColumn, WebviewPanel, WebviewPanelOnDidChangeViewStateEvent, window} from "vscode";
 import * as path from "path";
 import * as utils from "./utils";
-import { CamelDefinitionYaml } from "karavan-core/lib/api/CamelDefinitionYaml";
-import { Integration } from "karavan-core/lib/model/IntegrationDefinition";
+import {CamelDefinitionYaml} from "@karavan-core/api/CamelDefinitionYaml";
+import {Integration, KameletTypes, MetadataLabels} from "@karavan-core/model/IntegrationDefinition";
+import {getWebviewContent} from "./webviewContent";
+import {BeanFactoryDefinition} from "@karavan-core/model/CamelDefinition";
 
 const KARAVAN_LOADED = "karavan:loaded";
-const KARAVAN_PANELS: Map<string, vscode.WebviewPanel> = new Map<string, vscode.WebviewPanel>();
+const KARAVAN_PANELS: Map<string, WebviewPanel> = new Map<string, WebviewPanel>();
 
 export class DesignerView {
 
-    constructor(private context: vscode.ExtensionContext, private webviewContent: string, private rootPath?: string) {
+    constructor(private context: ExtensionContext) {
 
     }
+    karavanOpen(fullPath: string, tab?: string) {
+        utils.readFile(path.resolve(fullPath)).then(readData => {
 
-    karavanOpen(fullPath: string) {
-        const yaml = fs.readFileSync(path.resolve(fullPath)).toString('utf8');
-        const filename = path.basename(fullPath);
-        const relativePath = utils.getRalativePath(fullPath);
-        const integration = utils.parceYaml(filename, yaml);
-
-        if (integration[0]) {
-            this.openKaravanWebView(filename, relativePath, integration[1]);
-        } else {
-            vscode.window.showErrorMessage("File is not Camel Integration!")
-        }
-    }
-
-    jbangRun(fullPath: string) {
-        if (fullPath.startsWith('webview-panel/webview')) {
-            const filename = Array.from(KARAVAN_PANELS.entries()).filter(({ 1: v }) => v.active).map(([k]) => k)[0];
-            if (filename) {
-                utils.runCamelJbang(filename);
-            }
-        } else {
-            const yaml = fs.readFileSync(path.resolve(fullPath)).toString('utf8');
-            const relativePath = utils.getRalativePath(fullPath);
+            const yaml = Buffer.from(readData).toString('utf8');
             const filename = path.basename(fullPath);
-            const integration = utils.parceYaml(filename, yaml);
-            if (integration[0]) {
-                utils.runCamelJbang(relativePath);
-            } else {
-                vscode.window.showErrorMessage("File is not Camel-K Integration!")
+            const relativePath = utils.getRalativePath(fullPath);
+            let integration;
+            try {
+                integration = utils.parceYaml(filename, yaml);
+            } catch (e) {
+                window.showErrorMessage("Error parcing YAML!")
+            } finally {
+                if (integration && integration[0]) {
+                    this.openKaravanWebView(filename, relativePath, fullPath, integration[1], tab);
+                } else {
+                    window.showErrorMessage("File is not Camel Integration!")
+                }
             }
+        })
+    }
+
+    getFilenameFromWebView() {
+        const filename = Array.from(KARAVAN_PANELS.entries()).filter(({ 1: v }) => v.active).map(([k]) => k)[0];
+        if (filename && utils.getRoot() !== undefined) {
+            return filename;
         }
     }
 
-    createIntegration(crd: boolean, fullPath?: string) {
-        vscode.window
+    createIntegration(type: 'crd' | 'plain' | 'kamelet', rootPath?: string) {
+        const workspaceRoot = utils.getRoot();
+        if (!workspaceRoot) {
+            window.showInformationMessage("Open a folder or workspace before creating a Camel integration.");
+            return;
+        }
+        const targetPath = rootPath ?? workspaceRoot;
+        if (type === 'kamelet') {
+            const kameletTypes = ["sink", "source", "action"];
+            window.showQuickPick(kameletTypes, { title: "Select Type", canPickMany: false }).then((kameletType) => {
+                if (kameletType) {
+                    this.inputIntegrationName(type, workspaceRoot, targetPath, (kameletType as KameletTypes));
+                }
+            })
+        } else {
+            this.inputIntegrationName(type, workspaceRoot, targetPath);
+        }
+    }
+
+    inputIntegrationName(type: 'crd' | 'plain' | 'kamelet', workspaceRoot: string, targetPath: string, kameletType?: KameletTypes) {
+        window
             .showInputBox({
-                title: crd ? "Create Camel-K Integration CRD" : "Create Camel Integration YAML",
+                title: type === 'kamelet' ? 'Create Kamelet' : "Create Integration",
                 ignoreFocusOut: true,
-                prompt: "Integration name",
+                prompt: type === 'kamelet' ? 'Kamelet Name' : "Integration name",
                 validateInput: (text: string): string | undefined => {
                     if (!text || text.length === 0) {
                         return 'Name should not be empty';
@@ -77,36 +92,40 @@ export class DesignerView {
                 }
             }).then(value => {
                 if (value) {
-                    const name = utils.nameFromTitle(value);
-                    const i = Integration.createNew(name);
-                    i.crd = crd;
+                    const name = utils.nameFromTitle(type, value, kameletType);
+                    const filename = utils.fileNameFromName(type, name, kameletType);
+                    const i: Integration = Integration.createNew(name, type);
+                    if (type === 'kamelet' && i.metadata && kameletType) {
+                        i.metadata.labels = new MetadataLabels({ "camel.apache.org/kamelet.type": kameletType });
+                    }
+                    i.type = type;
                     const yaml = CamelDefinitionYaml.integrationToYaml(i);
-                    const filename = name.toLocaleLowerCase().endsWith('.yaml') ? name : name + '.yaml';
-                    const relativePath = (this.rootPath ? fullPath?.replace(this.rootPath, "") : fullPath) + path.sep + filename;
+                    const relativePath = path.join(path.relative(workspaceRoot, targetPath), filename);
+                    const fullPath = path.join(targetPath, filename);
                     utils.save(relativePath, yaml);
-                    this.openKaravanWebView(filename, filename, yaml);
-                    vscode.commands.executeCommand('integrations.refresh');
+                    this.openKaravanWebView(filename, filename, fullPath, yaml);
+                    commands.executeCommand('integrations.refresh');
                 }
             });
     }
 
-    openKaravanWebView(filename: string, relativePath: string, yaml?: string) {
+    openKaravanWebView(filename: string, relativePath: string, fullPath: string, yaml?: string, tab?: string) {
         if (!KARAVAN_PANELS.has(relativePath)) {
             // Karavan webview
-            const panel = vscode.window.createWebviewPanel(
+            const panel = window.createWebviewPanel(
                 "karavan",
                 filename,
-                vscode.ViewColumn.One,
+                ViewColumn.One,
                 {
                     enableScripts: true,
                     retainContextWhenHidden: true,
                     localResourceRoots: [
-                        vscode.Uri.joinPath(this.context.extensionUri, "dist"),
+                        Uri.joinPath(this.context.extensionUri, "dist"),
                     ],
                 }
             );
-            panel.webview.html = this.webviewContent;
-            panel.iconPath = vscode.Uri.joinPath(
+            panel.webview.html = getWebviewContent(this.context, panel.webview);
+            panel.iconPath = Uri.joinPath(
                 this.context.extensionUri,
                 "icons/karavan.svg"
             );
@@ -116,15 +135,20 @@ export class DesignerView {
                 message => {
                     switch (message.command) {
                         case 'save':
-                            utils.save(message.relativePath, message.yaml);
+                            utils.save(message.relativePath, message.code);
+                            break;
+                        case 'saveCode':
+                            utils.saveCode(message.name, message.yamlFullPath, message.yamFileName, message.code);
+                            break;
+                        case 'savePropertyPlaceholder':
+                            utils.savePropertyPlaceholder(message.key, message.value);
                             break;
                         case 'getData':
-                            this.sendData(panel, filename, relativePath, yaml);
+                            this.sendData(panel, filename, relativePath, fullPath, message.reread === true, yaml, tab);
                             break;
-                        case 'disableStartHelp':
-                            console.log("!!!!    2");
-                            utils.disableStartHelp();
-                            break;    
+                        case 'internalConsumerClick':
+                            this.internalConsumerClick(panel, fullPath, message.uri, message.name, message.routeId, message.fileName);
+                            break;
                     }
                 },
                 undefined,
@@ -133,30 +157,115 @@ export class DesignerView {
             // Handle close event
             panel.onDidDispose(() => {
                 KARAVAN_PANELS.delete(relativePath);
+                commands.executeCommand("setContext", KARAVAN_LOADED, false);
             }, null, this.context.subscriptions);
 
+            // Handle reopen
+            panel.onDidChangeViewState((e: WebviewPanelOnDidChangeViewStateEvent) => {
+                if (e.webviewPanel.active) {
+                    e.webviewPanel.webview.postMessage({ command: 'activate', tab: tab });
+                } else {
+                    e.webviewPanel.webview.postMessage({ command: 'deactivate' });
+                }
+            });
+
             KARAVAN_PANELS.set(relativePath, panel);
-            vscode.commands.executeCommand("setContext", KARAVAN_LOADED, true);
+            commands.executeCommand("setContext", KARAVAN_LOADED, true);
         } else {
-            KARAVAN_PANELS.get(relativePath)?.reveal(undefined, true);
+            const panel = KARAVAN_PANELS.get(relativePath);
+            panel?.reveal(undefined, true);
+            panel?.webview.postMessage({ command: 'activate', tab: tab });
         }
     }
 
-    sendData(panel: vscode.WebviewPanel, filename: string, relativePath: string, yaml?: string) {
+    sendData(panel: WebviewPanel, filename: string, relativePath: string, fullPath: string, reread: boolean, yaml?: string, tab?: string) {
+        Promise.all([
+            // Read Kamelets
+            utils.readKamelets(this.context),
+            // Read components
+            utils.readComponents(this.context),
+            // Read templates
+            utils.readTemplates(this.context),
+            // Read java classes
+            utils.readJavaCode(fullPath),
+            // Read property placeholders
+            utils.readPropertyPlaceholders(this.context),
+            // Read beans
+            utils.readBeans(fullPath),
+            // // Read integration
+            // utils.readCamelYamlFiles(path.dirname(fullPath))
+        ]).then(results => {
+            // Send Kamelets
+            panel.webview.postMessage({ command: 'kamelets', kamelets: results[0] });
+            // Send all components
+            panel.webview.postMessage({ command: 'components', components: results[1] });
+            // Send templates
+            panel.webview.postMessage({ command: 'templates', templates: Object.fromEntries(results[2]) });
+            // Send java code
+            panel.webview.postMessage({ command: 'javaCode', javaCode: Object.fromEntries(results[3]) });
+            this.sendIntegrationData(panel, filename, relativePath, fullPath, reread, yaml, tab, results[4], results[5]);
 
-        // Read and send Kamelets
-        panel.webview.postMessage({ command: 'kamelets', kamelets: utils.readKamelets(this.context) });
-
-        // Read and send Components
-        panel.webview.postMessage({ command: 'components', components: utils.readComponents(this.context) });
-
-        // Send showStartHelp
-        const showStartHelp = vscode.workspace.getConfiguration().get("Karavan.showStartHelp");
-        panel.webview.postMessage({ command: 'showStartHelp', showStartHelp: showStartHelp});
-
-        // Send integration
-        panel.webview.postMessage({ command: 'open', filename: filename, relativePath: relativePath, yaml: yaml });
-
+        }).catch(err => {
+            console.error(err);
+            window.showErrorMessage(`Karavan: failed to load designer data: ${err?.message ?? err}`);
+        });
     }
 
+    sendIntegrationData(panel: WebviewPanel, filename: string, relativePath: string,
+        fullPath: string, reread: boolean, yaml?: string, tab?: string, propertyPlaceholders?: string[], beans?: BeanFactoryDefinition[]) {
+        // Read and send Integrations
+        utils.readCamelYamlFiles(path.dirname(fullPath)).then((files) => {
+            panel.webview.postMessage({ command: 'files', files: files });
+        }).finally(() => {
+            // Read file if required
+            if (reread) {
+                utils.readFile(path.resolve(fullPath)).then(readData => {
+                    const yaml = Buffer.from(readData).toString('utf8');
+                    // Send integration
+                    panel.webview.postMessage(
+                        {
+                            command: 'open', page: "designer", filename: filename, relativePath: relativePath,
+                            fullPath: fullPath, yaml: yaml, tab: tab, propertyPlaceholders: propertyPlaceholders, beans: beans
+                        });
+                });
+            } else {
+                // Send integration
+                panel.webview.postMessage(
+                    {
+                        command: 'open', page: "designer", filename: filename, relativePath: relativePath,
+                        fullPath: fullPath, yaml: yaml, tab: tab, propertyPlaceholders: propertyPlaceholders, beans: beans
+                    });
+            }
+        })
+    }
+
+    downloadImage(fullPath: string) {
+        if (fullPath.startsWith('webview-panel/webview')) {
+            const filename = this.getFilenameFromWebView();
+            if (filename && KARAVAN_PANELS.has(filename)) {
+                const panel = KARAVAN_PANELS.get(filename);
+                panel?.webview.postMessage({ command: 'downloadImage' });
+            }
+        }
+    }
+
+    internalConsumerClick(panel: WebviewPanel, fullPath: string, uri?: string, name?: string, routeId?: string, fileName?: string) {
+        if (fileName) {
+            const filename = path.join(path.dirname(fullPath), fileName);
+            commands.executeCommand("karavan.open", { fsPath: filename })
+        } else if (uri && name) {
+            utils.getFileWithIntegnalConsumer(fullPath, uri, name).then((filename) => {
+                if (filename !== undefined) {
+                    commands.executeCommand("karavan.open", { fsPath: filename })
+                }
+            }).catch(err => window.showErrorMessage("Error: " + err?.reason));
+        } else if (routeId) {
+            utils.getFileWithInternalProducer(fullPath, routeId).then((filename) => {
+                if (filename !== undefined) {
+                    commands.executeCommand("karavan.open", { fsPath: filename })
+                }
+            }).catch(err => window.showErrorMessage("Error: " + err?.reason));
+        }
+
+    }
 }

@@ -19,16 +19,35 @@ notifications:
   commits: commits@camel.apache.org
   issues: commits@camel.apache.org
   pullrequests: commits@camel.apache.org
+  discussions: users@camel.apache.org
 github:
-  description: "Karavan the Mastering Tool for Apache Camel"
+  description: "Apache Camel Karavan a Low-code Data Integration Platform"
   homepage: https://camel.apache.org
   labels:
     - camel
     - integration
     - java
+    - low-code
+    - vscode
+    - docker
+    - kubernetes
   enabled_merge_buttons:
-    squash:  true
-    merge:   false
-    rebase:  true
+    squash: true
+    merge: false
+    rebase: true
   features:
     issues: true
+    discussions: true
+  rulesets:
+    - name: "Default Branch Protection"
+      type: branch
+      branches:
+        includes:
+          - "~DEFAULT_BRANCH"
+          - "release/*"
+          - "rel/*"
+        excludes: []
+      bypass_teams:
+        - root
+      restrict_deletion: true
+      restrict_force_push: true

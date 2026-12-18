@@ -1,5 +1,5 @@
 /*
- * Licensed to the Apache Software Foundation (ASF) under one or more
+ * Licensed to the Apache Software Foundation (ASF) xunder one or more
  * contributor license agreements.  See the NOTICE file distributed with
  * this work for additional information regarding copyright ownership.
  * The ASF licenses this file to You under the Apache License, Version 2.0
@@ -15,45 +15,67 @@
  * limitations under the License.
  */
 import * as React from "react";
-import {
-  Page, PageSection, Spinner,
-} from "@patternfly/react-core";
-import { KaravanDesigner } from "./designer/KaravanDesigner";
+import {Bullseye, Content, PageSection, Spinner} from "@patternfly/react-core";
 import vscode from "./vscode";
-import { KameletApi } from "karavan-core/lib/api/KameletApi";
-import { ComponentApi } from "karavan-core/lib/api/ComponentApi";
+import {KameletApi} from "@karavan-core/api/KameletApi";
+import {ComponentApi} from "@karavan-core/api/ComponentApi";
+import {TemplateApi} from "@karavan-core/api/TemplateApi";
+import {BeanFactoryDefinition} from "@karavan-core/model/CamelDefinition";
+import {IntegrationFile} from "@karavan-core/model/IntegrationDefinition";
+import {TopologyTab} from "@features/project/project-topology/TopologyTab";
+import {DocumentationPage} from "@features/documentation/DocumentationPage";
+import {KaravanDesigner} from "@features/project/designer/KaravanDesigner";
+import {EventBus} from "@features/project/designer/utils/EventBus";
+import {ProjectFunctionHook} from "@app/navigation/ProjectFunctionHook";
+import {ProjectProvider} from "@features/project/ProjectContext";
+import {ProjectFile} from "@models/ProjectModels";
+import {useFilesStore} from "@stores/ProjectStore";
 
 interface Props {
-  dark: boolean
 }
 
 interface State {
   filename: string
   relativePath: string
+  fullPath: string
   yaml: string
   key: string
   loaded: boolean
-  interval?: NodeJS.Timer
+  loadingMessages: string[]
+  interval?: NodeJS.Timeout
   scheduledYaml: string
   hasChanges: boolean
-  showStartHelp: boolean
+  page: "designer" | "knowledgebase" | 'topology'
+  active: boolean
+  tab?: "routes" | "rest" | "beans"
+  files: IntegrationFile[],
+  propertyPlaceholders: [string, string][],
+  beans: BeanFactoryDefinition[]
 }
 
 class App extends React.Component<Props, State> {
 
+  setFiles = useFilesStore.getState().setFiles;
+
   public state: State = {
     filename: '',
     relativePath: '',
+    fullPath: '',
     yaml: '',
     key: '',
     loaded: false,
+    loadingMessages: [],
     scheduledYaml: '',
     hasChanges: false,
-    showStartHelp: false
+    page: "designer",
+    active: false,
+    files: [],
+    propertyPlaceholders: [],
+    beans: []
   };
 
   saveScheduledChanges = () => {
-    if (this.state.hasChanges){
+    if (this.state.active && this.state.hasChanges) {
       this.save(this.state.relativePath, this.state.scheduledYaml, false);
     }
   }
@@ -61,7 +83,7 @@ class App extends React.Component<Props, State> {
   componentDidMount() {
     window.addEventListener('message', this.onMessage, false);
     vscode.postMessage({ command: 'getData' });
-    this.setState({interval: setInterval(this.saveScheduledChanges, 2000)});
+    this.setState({ interval: setInterval(this.saveScheduledChanges, 2000) });
   }
 
   componentWillUnmount() {
@@ -71,56 +93,151 @@ class App extends React.Component<Props, State> {
 
   onMessage = (event) => {
     const message = event.data;
+    console.log("message.command", message);
     switch (message.command) {
       case 'kamelets':
-        KameletApi.saveKamelets(message.kamelets);
+        KameletApi.saveCustomKamelets(message.kamelets, true);
+        this.setState((prevState: State) => {
+          prevState.loadingMessages.push("Kamelets loaded");
+          return { loadingMessages: prevState.loadingMessages }
+        });
         break;
       case 'components':
-        ComponentApi.saveComponents(message.components);
+        ComponentApi.saveComponents(message.components, true);
+        this.setState((prevState: State) => {
+          prevState.loadingMessages.push("Components loaded");
+          return { loadingMessages: prevState.loadingMessages }
+        });
         break;
-      case 'showStartHelp':
-          this.setState({showStartHelp: message.showStartHelp});
-          break;  
+      case 'files':
+        const fileNames = message.files ? Object.keys(message.files) : [message.files];
+        console.log("fileNames", fileNames);
+        const files = fileNames.map((fileName) => new ProjectFile(fileName, 'projectId', message.files[fileName], 0));
+        this.setFiles(files);
+        this.saveIntegrationFiles(message.files);
+        this.setState((prevState: State) => {
+          prevState.loadingMessages.push("Integrations loaded");
+          return { loadingMessages: prevState.loadingMessages }
+        });
+        break;
+      case 'templates':
+        const templates = message.templates;
+        const map = new Map(Object.keys(templates).map(key => [key, templates[key]]));
+        TemplateApi.saveTemplates(map, true);
+        this.setState((prevState: State) => {
+          prevState.loadingMessages.push("Templates loaded");
+          return { loadingMessages: prevState.loadingMessages }
+        });
+        break;
+      case 'javaCode':
+        const javaCode = message.javaCode;
+        const javaCodeMap = new Map(Object.keys(javaCode).map(key => [key, javaCode[key]]));
+        TemplateApi.saveJavaCodes(javaCodeMap, true);
+        break;
       case 'open':
         if (this.state.filename === '' && this.state.key === '') {
-          this.setState({ filename: message.filename, yaml: message.yaml, scheduledYaml: message.yaml, relativePath: message.relativePath, key: Math.random().toString(), loaded: true });
+          if (message.page !== "designer" && this.state.interval) clearInterval(this.state.interval);
+          this.setState({
+            page: message.page,
+            filename: message.filename,
+            yaml: message.yaml,
+            scheduledYaml: message.yaml,
+            relativePath: message.relativePath,
+            fullPath: message.fullPath,
+            key: Math.random().toString(),
+            loaded: true,
+            active: true,
+            tab: message.tab,
+            propertyPlaceholders: message.propertyPlaceholders,
+            beans: message.beans
+          });
         }
+        break;
+      case 'activate':
+        this.setState({ loaded: false, filename: '', key: '', active: true, tab: message.tab });
+        vscode.postMessage({ command: 'getData', reread: true });
+        break;
+      case 'deactivate':
+        this.setState({ active: false, hasChanges: false });
+        break;
+      case 'downloadImage':
+        EventBus.sendCommand("downloadImage");
         break;
     }
   };
 
   save(filename: string, yaml: string, propertyOnly: boolean) {
-    if (!propertyOnly) {
-      vscode.postMessage({ command: 'save', filename: filename, relativePath: this.state.relativePath, yaml: yaml });
-      this.setState({scheduledYaml: yaml, hasChanges: false});
-    } else {
-      this.setState({scheduledYaml: yaml, hasChanges: true});
+    if (this.state.active) {
+      if (!propertyOnly) {
+        vscode.postMessage({ command: 'save', filename: filename, relativePath: this.state.relativePath, fullPath: this.state.fullPath, code: yaml });
+        this.setState({ scheduledYaml: yaml, hasChanges: false });
+      } else {
+        this.setState({ scheduledYaml: yaml, hasChanges: true });
+      }
     }
   }
 
-  disableStartHelp() {
-    vscode.postMessage({ command: 'disableStartHelp'});
+  saveJavCode(name: string, code: string) {
+    TemplateApi.saveJavaCode(name, code);
+    vscode.postMessage({ command: 'saveCode', name: name, yamlFullPath: this.state.fullPath, yamFileName: this.state.filename, code: code });
+  }
+
+  savePropertyPlaceholder(key: string, value: string) {
+    vscode.postMessage({ command: 'savePropertyPlaceholder', key: key, value: value });
+  }
+
+  saveIntegrationFiles(files: any) {
+    const f = Object.keys(files).map(key => new IntegrationFile(key, files[key]));
+    this.setState({ files: f });
   }
 
   public render() {
+    const { loadingMessages, filename, key, yaml, page, loaded, tab } = this.state;
     return (
-      <Page className="karavan">
-        {!this.state.loaded &&
-          <PageSection variant={this.props.dark ? "dark" : "light"} className="loading-page">
-            <Spinner  className="progress-stepper" isSVG diameter="80px" aria-label="Loading..."/>
+      <div className="karavan">
+        {!loaded &&
+          <PageSection className="loading-page">
+            <Bullseye>
+              <Spinner className="progress-stepper" diameter="80px" aria-label="Loading..." />
+              {/* {loadingMessages.map(message => <Text component={TextVariants.h5}>{message}</Text>)} */}
+              <Content component={'h5'}>Loading...</Content>
+            </Bullseye>
           </PageSection>
         }
-        {this.state.loaded &&
+        {loaded && page === "designer" &&
           <KaravanDesigner
-            showStartHelp={this.state.showStartHelp}
-            key={this.state.key}
-            filename={this.state.filename}
-            yaml={this.state.yaml}
+            showCodeTab={false}
+            key={key}
+            filename={filename}
+            yaml={yaml}
             onSave={(filename, yaml, propertyOnly) => this.save(filename, yaml, propertyOnly)}
-            onDisableHelp={this.disableStartHelp}
-            dark={this.props.dark} />
+            tab={tab}
+            onSaveCustomCode={(name, code) => this.saveJavCode(name, code)}
+            onGetCustomCode={(name, javaType) => {
+              let code = TemplateApi.getJavaCode(name);
+              if (code === undefined || code.length === 0) code = TemplateApi.generateCode(javaType, name);
+              return new Promise<string | undefined>(resolve => resolve(code))
+            }}
+            propertyPlaceholders={this.state.propertyPlaceholders}
+            onSavePropertyPlaceholder={(key, value) => this.savePropertyPlaceholder(key, value)}
+            beans={this.state.beans}
+            onInternalConsumerClick={(uri, name, routeId, fileName) => {
+              vscode.postMessage({ command: 'internalConsumerClick', uri: uri, name: name, routeId: routeId, fileName: fileName });
+            }}
+            files={this.state.files.map(f => new IntegrationFile(f.name, f.code))}
+            onCreateNewFile={() => { }}
+            onCreateNewRoute={() => { }}
+          />
         }
-      </Page>
+        {loaded && page === "knowledgebase" &&
+          <DocumentationPage />
+        }
+        {loaded && page === "topology" &&
+          <ProjectProvider useProjectHook={ProjectFunctionHook}>
+            <TopologyTab asyncApiJson={undefined}/>
+          </ProjectProvider>
+        }
+      </div>
     )
   }
 }

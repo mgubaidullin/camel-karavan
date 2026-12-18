@@ -1,111 +1,164 @@
-![Build](https://img.shields.io/badge/Build_with-Fun-blue.svg?style=for-the-badge)
-![Camel](https://img.shields.io/badge/-Camel-blue.svg?style=for-the-badge&)
-![Java](https://img.shields.io/badge/-Java-blue.svg?style=for-the-badge&logo=java)
-![Quarkus](https://img.shields.io/badge/-Quarkus-blue.svg?style=for-the-badge&logo=quarkus)
-![React](https://img.shields.io/badge/-React-blue.svg?style=for-the-badge&logo=react)
-![Typescript](https://img.shields.io/badge/-Typescript-blue.svg?style=for-the-badge&logo=typescript)
-![License](https://img.shields.io/badge/License-Apache-blue.svg?style=for-the-badge&logo=apache)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/karavan-logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="images/karavan-logo-light.svg">
+    <img src="images/karavan-logo-light.svg" alt="Apache Camel Karavan" height="90" />
+  </picture>
+</p>
 
-![karavan-logo](images/karavan-logo-dark.png#gh-dark-mode-only)
-![karavan-logo](images/karavan-logo-light.png#gh-light-mode-only)
+<h3 align="center">Low-code integration platform for Apache Camel</h3>
 
-## Apache Camel Karavan
-Mastering Tool for Apache Camel makes integration easy and fun through the visualization of pipelines and integration with runtimes.
+<p align="center">
+  <a href="https://github.com/apache/camel-karavan/releases"><img src="https://img.shields.io/github/v/release/apache/camel-karavan?style=flat-square&color=orange&label=release" alt="Release" /></a>
+  <a href="LICENSE.txt"><img src="https://img.shields.io/github/license/apache/camel-karavan?style=flat-square&color=orange" alt="License" /></a>
+  <a href="https://marketplace.visualstudio.com/items?itemName=camel-karavan.karavan"><img src="https://img.shields.io/visual-studio-marketplace/i/camel-karavan.karavan?style=flat-square&color=orange&label=VS%20Code%20installs" alt="VS Code installs" /></a>
+  <a href="https://github.com/apache/camel-karavan/discussions"><img src="https://img.shields.io/github/discussions/apache/camel-karavan?style=flat-square&color=orange" alt="Discussions" /></a>
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#documentation">Docs</a> ·
+  <a href="#local">VS Code</a> ·
+  <a href="#feedback">Community</a>
+</p>
+
+**Apache Camel Karavan** is a **Low-Code Data Integration Platform**.
+It simplifies the Apache Camel experience by visually designing and rapidly deploying integration microservices.
+
+* The full power of Apache Camel through a visual tool
+* From low-code use cases to pro-code projects
+* Powered by 15+ years of Community Intelligence
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/karavan-hero-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="images/karavan-hero.png">
+    <img src="images/karavan-hero.png" alt="Apache Camel Karavan" />
+  </picture>
+</p>
+
+## Quick start
+
+Run Karavan with Postgres and a local image registry on Docker (Docker Engine 24+):
+
+```bash
+curl -LO https://raw.githubusercontent.com/apache/camel-karavan/main/docs/install/karavan-docker/docker-compose.yaml
+# set KARAVAN_* in docker-compose.yaml
+docker compose up
+```
+
+Open http://localhost:8080 and sign in as `admin`. Kubernetes and more options: [Documentation](#documentation).
 
 ## Features
 
-* Enterprise Integration Patterns DSL
-* REST DSL
-* Beans and dependencies
-* 100+ Kamelets source/sink/action
-* 300+ Components consumer/producer
-* Read/Write Integration CRD (*.yaml with kind:Integration) and plain yaml routes
-* Integration with [Camel-K](https://camel.apache.org/camel-k/next/index.html) and [JBang](https://www.jbang.dev)
+### Designer
 
-## VS Code extension
-Install Karavan VS Code extension from the [Marketplace](https://marketplace.visualstudio.com/items?itemName=camel-karavan.karavan)
+* Enterprise Integration Patterns
+* 300+ Integration Components 
+* REST API designer with OpenAPI to REST DSL generator
+* YAML for Integration and Java custom code
 
+#### Topology view
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/topology-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="images/topology.png">
+    <img src="images/topology.png" alt="Topology" width="70%" />
+  </picture>
+</p>
 
-![karavan-vscode](images/karavan-vscode.png)
+#### Route designer
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/designer-routes-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="images/designer-routes.png">
+    <img src="images/designer-routes.png" alt="Routes" width="70%" />
+  </picture>
+</p>
 
-## Standalone application
+#### REST API designer
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/designer-rest-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="images/designer-rest.png">
+    <img src="images/designer-rest.png" alt="REST" width="70%" />
+  </picture>
+</p>
 
- Install Karavan Standalone command line: `docker pull ghcr.io/apache/camel-karavan:latest`
+### Deployer
+* Simple shell scripts for build and deploy
+* Predefined customizable scripts for different platforms
 
-![karavan-web](images/karavan-web.png)
+### Developer Dashboard
+* Hot Reload
+* View live logs during development
+* Tracing Exchange Data 
 
-## Project structure
-1. Karavan-generator  
-Generate Camel Models and Api from Camel sources to Typescript in Karavan-designer
-2. Karavan-Designer  
-KaravanDesigner UI component and simple web app
-3. Karavan-vscode  
-VS Code extension based on KaravanDesigner
-4. Karavan-app  
-Karavan Application
-5. Karavan-demo  
-Demo of Karavan use cases
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/karavan-dashboard-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="images/karavan-dashboard.png">
+    <img src="images/karavan-dashboard.png" alt="Developer Dashboard" width="70%" />
+  </picture>
+</p>
 
+## Architecture
 
-## How to build
-1. Generate Camel Models ad API for Typescript
-```
-mvn clean compile exec:java -Dexec.mainClass="org.apache.camel.karavan.generator.KaravanGenerator" -f karavan-generator
-```
+Apache Camel Karavan components:
 
-2. Build VS Code extension
-```
-cd  karavan-vscode
-yarn install
-yarn run compile // dev
-yarn run package //prod
-```
+1. **Karavan app** acts as the central interface for the platform, allowing users to manage and orchestrate their integration projects.
+2. **Build Container** started by the Karavan app to run integrations in developer mode (dev-mode), package and deploy integrations.
+3. **Integration microservices** delivered by the platform.
+4. **Git repository** stores all essential project files, including integration YAML configurations, application.properties, container configurations, deployment resources, and templates. It is considered the source of truth for the applications.
+5. An **Image Registry** is used by the Apache Camel Karavan to store container images that are generated during the build process.
 
-3. Build Karavan app  
-- Build JVM Mode
-```
-cd karavan-app
-mvn clean package -Dquarkus.container-image.build=true
-```
-- Build native
-```
-DOCKER_BUILDKIT=1 docker build -f karavan-app/src/main/docker/Dockerfile.multistage -t apache/camel-karavan .
-```
+```mermaid
+flowchart LR
+    ui[Karavan UI] --> app[Karavan app]
+    subgraph runtime ["Docker | Kubernetes"]
+        app --> build[Build container]
+        build --> int[[Integration microservices]]
+        app --> int
+    end
+    app --> git[(Git)]
+    build --> git
+    build --> registry[(Image registry)]
+    int --> db[(DB)]
+    int --> s1[System 1]
+    int --> s2([System 2])
 
-## Development Karavan app
-You can run your application in dev mode that enables live coding using:
-- Backend
-```shell script
-cd karavan-app
-mvn quarkus:dev
-```
-- Frontend
-```shell script
-cd karavan-app/src/main/webapp/
-npm start
-```
-
-## Running in local mode
-- Run JVM Mode
-```shell script
-docker run -it -p 8080:8080 -v $(pwd):/deployments/integrations ghcr.io/apache/camel-karavan:latest
-```
-For SELinux
-```shell script
-docker run -it -p 8080:8080 -v $(pwd):/deployments/integrations:z ghcr.io/apache/camel-karavan:latest
-```
-
-- Run native
-```shell script
-docker run -it -p 8080:8080 -v $(pwd):/deployments/integrations ghcr.io/apache/camel-karavan-native:latest
-```
-For SELinux
-```shell script
-docker run -it -p 8080:8080 -v $(pwd):/deployments/integrations:z ghcr.io/apache/camel-karavan-native:latest
+    classDef karavan fill:#e07f33,stroke:#e07f33,color:#fff
+    classDef store fill:none,stroke:#e07f33,color:#e07f33
+    class ui,app,build,int karavan
+    classDef ext fill:none,stroke:#999
+    class git,registry store
+    class db,s1,s2 ext
+    style runtime fill:none,stroke:#999,stroke-dasharray:4 4
 ```
 
-## Running in GitOps mode
-[Karavan demo on OpenShift](karavan-demo/openshift/README.md)
 
-## Running in Serverless mode
-[Karavan demo on Kubernetes](karavan-demo/serverless/README.md)
+## Local
+Karavan provides a VS Code extension for local development
+* Design, code and run integrations on your laptop or PC 
+* Deploy to Kubernetes or OpenShift
+* Download from [Marketplace](https://marketplace.visualstudio.com/items?itemName=camel-karavan.karavan) or [Open VSX Registry](https://open-vsx.org/extension/camel-karavan/karavan)
+
+## Documentation
+
+### How to install on
+* [Docker](docs/WEB_DOCKER.md)
+* [Kubernetes](docs/WEB_KUBERNETES.md)
+* [OpenShift](docs/WEB_OPENSHIFT.md)
+
+### Developer guide
+* [How to build](docs/DEV.md)
+
+
+### Feedback
+If you haven't done so yet, please be sure to download Karavan and give it a try. We're excited to receive your feedback and learn about your experiences!
+
+* [Ask questions](https://github.com/apache/camel-karavan/discussions)
+* [Open Issues](https://github.com/apache/camel-karavan/issues)
+

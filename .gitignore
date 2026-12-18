@@ -4,6 +4,7 @@ pom.xml.tag
 pom.xml.releaseBackup
 pom.xml.versionsBackup
 release.properties
+dependency-reduced-pom.xml
 
 # Eclipse
 .project
@@ -21,8 +22,8 @@ bin/
 nb-configuration.xml
 
 # Visual Studio Code
-.vscode
 .factorypath
+.vscode
 
 # Typesript
 node_modules
@@ -36,6 +37,7 @@ yarn-error.log*
 
 # OSX
 .DS_Store
+*__MACOSX/
 
 # Vim
 *.swp
@@ -46,10 +48,42 @@ yarn-error.log*
 *.rej
 
 # Local environment
+.camel-jbang
 .env
 /.java-version
 /keys/*
+*.jar
 
+**/*.tgz
+**/*.vsix
+**/*.bak
+
+.quinoa/
+
+/karavan-core/lib/
+
+/karavan-designer/public/kamelets/*
+/karavan-designer/public/components/*
+/karavan-designer/.firebase/
+/karavan-designer/.firebaserc
+/karavan-designer/firebase.json
+
+/karavan-app/.quinoa/
+/karavan-app/karavan-data*
 /karavan-app/src/main/webapp/src/designer/*
 /karavan-app/src/main/resources/kamelets/*
-/karavan-core/lib/
+karavan-app/docker/secrets/*
+karavan-app/docker/data/*
+karavan-app/cache-data
+
+karavan-cloud/karavan-secret-real.yaml
+
+docs/install/karavan-docker/data/*
+
+**/dependency-reduced-pom.xml
+
+.env
+stats.html
+.task_report.md
+.task.md
+*claude*

@@ -16,18 +16,23 @@
  */
 package org.apache.camel.karavan.generator;
 
-import org.apache.camel.model.RouteDefinition;
-
 public final class KaravanGenerator {
 
+    public static final String resourcesPath = "karavan-app/src/main/resources";
+    public static final String appCorePath = "karavan-app/src/main/webui/src/core/";
+    public static final String coreTestPath = "karavan-app/src/main/webui/test";
+    public static final String vscodePath = "karavan-vscode";
+    public static final String[] metadataPaths = new String[] {resourcesPath, coreTestPath, vscodePath};
+
     public static void main(String[] args) throws Exception {
-        CamelDefinitionGenerator.generate();
-        CamelDefinitionApiGenerator.generate();
-        CamelDefinitionYamlStepGenerator.generate();
-        CamelMetadataGenerator.generate();
-        KameletGenerator.generate();
-        CamelComponentsGenerator.generate();
-        TraitDefinitionGenerator.generate();
+        KameletGenerator.generate(".", coreTestPath);
+        CamelComponentsGenerator.generate(".", metadataPaths);
+        CamelSpiBeanGenerator.generate(".", metadataPaths);
+
+        CamelDefinitionGenerator.generate(appCorePath);
+        CamelDefinitionApiGenerator.generate(appCorePath);
+        CamelDefinitionYamlStepGenerator.generate(appCorePath);
+        CamelMetadataGenerator.generate(appCorePath);
         System.exit(0);
     }
 

@@ -6,30 +6,45 @@
 const path = require("path");
 const webpack = require("webpack");
 const MiniCssExtractPlugin = require("mini-css-extract-plugin");
-const StaticSiteGeneratorPlugin = require("static-site-generator-webpack-plugin");
 const CopyPlugin = require("copy-webpack-plugin");
+const TsconfigPathsPlugin = require("tsconfig-paths-webpack-plugin");
 
 const imageInlineSizeLimit = parseInt(
     process.env.IMAGE_INLINE_SIZE_LIMIT || "10000"
 );
 
-const baseConfig = (webpackEnv) => {
-    const isEnvDevelopment = webpackEnv === "development";
-    const isEnvProduction = webpackEnv === "production";
+// Webpack invokes an exported config function with (env, argv), where `env` holds the
+// `--env` flags - not NODE_ENV. Read the mode from NODE_ENV (set by the npm scripts) and
+// fall back to `argv.mode` / production so `mode` is never left unset.
+const resolveMode = (webpackEnv, argv) =>
+    process.env.NODE_ENV === "development" || argv?.mode === "development"
+        ? "development"
+        : "production";
+
+const baseConfig = (webpackEnv, argv) => {
+    const mode = resolveMode(webpackEnv, argv);
+    const isEnvDevelopment = mode === "development";
+    const isEnvProduction = mode === "production";
 
     return {
-        mode: isEnvProduction ? "production" : isEnvDevelopment && "development",
+        mode,
         bail: isEnvProduction,
         devtool: isEnvProduction
             ? "source-map"
-            : isEnvDevelopment && "eval-cheap-module-source-map",
+            : "eval-cheap-module-source-map",
+        cache: {
+            type: "filesystem",
+            buildDependencies: { config: [__filename] },
+        },
         resolve: {
+            plugins: [new TsconfigPathsPlugin({ configFile: "./tsconfig.json" })],
             fallback: {
                 buffer: require.resolve("buffer"),
                 path: require.resolve("path-browserify"),
                 url: require.resolve("url"),
+                process: require.resolve('process/browser'),
             },
-            extensions: [".ts", ".tsx", ".js"],
+            extensions: ['.ts', ".tsx", ".js"], // Removed empty string, added .ts
         },
         module: {
             rules: [
@@ -52,8 +67,12 @@ const baseConfig = (webpackEnv) => {
                         },
                         {
                             test: /\.tsx?$/,
-                            exclude: /node_modules/,
+                            exclude: /node_modules\/(?!@patternfly\/react-topology).*/,
                             loader: require.resolve("ts-loader"),
+                            options: {
+                                allowTsInNodeModules: true,
+                                transpileOnly: true, 
+                            },
                         },
                         {
                             test: /\.css$/,
@@ -88,10 +107,10 @@ const baseConfig = (webpackEnv) => {
     };
 };
 
-const extensionConfig = (webpackEnv) => {
+const extensionConfig = (webpackEnv, argv) => {
     return {
-        ...baseConfig(webpackEnv),
-        target: "node",
+        ...baseConfig(webpackEnv, argv),
+        target:  "node",
         entry: "./src/extension.ts",
         output: {
             path: path.resolve(__dirname, "dist"),
@@ -102,9 +121,9 @@ const extensionConfig = (webpackEnv) => {
     };
 };
 
-const webviewConfig = (webpackEnv) => {
+const webviewConfig = (webpackEnv, argv) => {
     return {
-        ...baseConfig(webpackEnv),
+        ...baseConfig(webpackEnv, argv),
         entry: "./webview/index.tsx",
         output: {
             path: path.resolve(__dirname, "dist"),
@@ -120,9 +139,9 @@ const webviewConfig = (webpackEnv) => {
     };
 };
 
-const prerenderConfig = (webpackEnv) => {
+const prerenderConfig = (webpackEnv, argv) => {
     return {
-        ...baseConfig(webpackEnv),
+        ...baseConfig(webpackEnv, argv),
         target: "node",
         entry: "./webview/prerender.tsx",
         output: {
@@ -134,17 +153,13 @@ const prerenderConfig = (webpackEnv) => {
             new MiniCssExtractPlugin({
                 filename: "ignore.css",
             }),
-            new StaticSiteGeneratorPlugin({
-                paths: ["/"],
-            }),
             new webpack.ProvidePlugin({
                 Buffer: ["buffer", "Buffer"],
                 process: "process/browser",
             }),
             new CopyPlugin({
                 patterns: [
-                    {from: "kamelets", to: "kamelets"},
-                    {from: "components", to: "components"}
+                    {from: "metadata", to: "metadata"}
                 ],
             }),
         ],
